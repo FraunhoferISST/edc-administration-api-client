@@ -17,45 +17,49 @@ a Kubernetes cluster.
 To build the Docker image for the application, run the following command:
 
 ```shell
-docker build -t edc-admin-api-client:<tag> .
+docker build -t edc-administration-api-client:local .
 ```
 
 ## Deployment
 
-The prepared Kubernetes manifests are targeted at running the application as part of
-[JAD](https://github.com/eclipse-dataspace-hub/jad). It therefore expects the following prerequisites to be met in
-the target cluster:
-
-- an existing `edc-v` namespace
-- a Gateway API installation with a gateway named `edcv-gateway` in that namespace
-- a running Keycloak instance (only required at runtime)
-- a running JWTlet instance (only required at runtime)
-
-If you are running a cluster locally using e.g. `KinD` or `k3d`, build the application's Docker image and load it into
-your local cluster before applying the manifests.
-
-All manifests reside inside the `k8s/` directory. To deploy the application, run the following command:
+The Helm chart in [`k8s/`](k8s/) targets [JAD](https://github.com/eclipse-dataspace-hub/jad) by default: the
+`edc-v` namespace, a Gateway API installation with an `edcv-gateway` Gateway, and running Keycloak and JWTlet instances.
+Install it with Helm 3 or later:
 
 ```shell
-kubectl apply -k k8s/
+helm upgrade --install edc-administration-api-client ./k8s --namespace edc-v --create-namespace
 ```
 
-After deployment, the application will be available under `http://edc-proxy.localhost`.
+To install a published chart, replace `./k8s` with `oci://ghcr.io/eclipse-dataspace-hub/charts/edc-administration-api-client`
+and pass `--version <chart-version>`. The publishing workflow uses the Git tag (without a leading `v`) as the chart
+version; manual runs use the version in `k8s/Chart.yaml`.
+
+The chart uses the GHCR application image with the `latest` tag by default. Pin a published commit SHA with
+`image.tag` for repeatable deployments. If you built `edc-administration-api-client:local`, load it into your cluster
+and add `--set image.repository=edc-administration-api-client --set image.tag=local --set image.pullPolicy=IfNotPresent`
+to the Helm command. Use `imagePullSecrets` for a private image.
+
+After installation, the default route is `http://edc-proxy.localhost`. Use a values override file (`-f`) to change
+`config` (the Spring application settings) or `httpRoute`; set `httpRoute.enabled=false` for clusters without
+Gateway API. See [`k8s/values.yaml`](k8s/values.yaml) for all settings.
+
+**Migrating from Kustomize:** Helm does not automatically adopt existing resources. Remove or rename conflicting
+resources and routes before installing. If you change the release name, the service account name also changes;
+update any JWTlet policy that references it.
 
 ## Debugging
 
-The application's `deployment.yaml` defines a debug port on 5005. To enable remote debugging, forward the port to
-your local machine before connecting your debugger: 
+Add `--set debug.enabled=true` to the Helm command to enable JDWP, then forward the port to your local machine:
 
 ```shell
-kubectl port-forward deployment/edc-administration-api-client <local-port>:5005
+kubectl -n edc-v port-forward deployment/edc-administration-api-client 5005:5005
 ```
 
 ## Usage
 
-As the client acts as a proxy between the JAD UI and the EDC runtimes, it is not intended to be used directly. When
-the base URLs of EDC control plane, identity hub and issuer service are configured in the `application.yaml`, the client
-accepts all EDC API requests under the sub-paths respective to the runtime:
+As the client acts as a proxy between the JAD UI and the EDC runtimes, it is not intended to be used directly. Set
+the EDC runtime base URLs under `config.edc.url` in your Helm values. The client accepts EDC API requests under the
+sub-paths respective to the runtime:
 
 - `/controlplane/**` for control plane requests
 - `/identityhub/**` for identity hub requests
@@ -63,5 +67,5 @@ accepts all EDC API requests under the sub-paths respective to the runtime:
 - `/default/**` for the default API (e.g. health checks)
 - `/siglet/**` for Siglet token-proxy requests
 
-It will validate the received token against a Keycloak instance and request a token exchange from `JWTlet`, both of
-which are also configured in the `application.yaml`.
+It validates the received token against the Keycloak instance and requests a token exchange from JWTlet, both of
+which are configured under `config` in your Helm values.

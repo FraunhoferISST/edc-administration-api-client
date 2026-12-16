@@ -1,0 +1,8 @@
+apiVersion: v2
+name: edc-administration-api-client
+description: EDC administration API and token-exchange proxy for JAD.
+type: application
+version: 0.1.0
+appVersion: "latest"
+sources:
+  - https://github.com/eclipse-dataspace-hub/edc-administration-api-client
